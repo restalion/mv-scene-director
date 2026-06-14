@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MV Director — Scene Agent</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Syne:wght@400;600;800&display=swap');
+  :root {
+    --bg:#0a0a0c; --surface:#111116; --border:#1e1e28; --border-hi:#2e2e42;
+    --accent:#7c6aff; --accent-lo:rgba(124,106,255,0.12); --accent-md:rgba(124,106,255,0.25);
+    --gold:#f0c060; --text:#e8e8f0; --muted:#666680; --success:#4caf82; --error:#ff5f5f;
+  }
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:'DM Mono',monospace;font-size:13px;min-height:100vh;line-height:1.6}
+  header{border-bottom:1px solid var(--border);padding:20px 32px;display:flex;align-items:center;gap:16px}
+  .logo-mark{width:36px;height:36px;background:var(--accent);border-radius:8px;display:grid;place-items:center;font-family:'Syne',sans-serif;font-weight:800;font-size:16px;color:#fff;flex-shrink:0}
+  header h1{font-family:'Syne',sans-serif;font-size:18px;font-weight:600;letter-spacing:-.02em}
+  header span{font-family:'DM Mono',monospace;font-size:11px;color:var(--muted);margin-left:auto}
+  main{display:grid;grid-template-columns:340px 1fr;height:calc(100vh - 65px)}
+  .panel-left{border-right:1px solid var(--border);padding:28px 24px;display:flex;flex-direction:column;gap:20px;overflow-y:auto}
+  .section-label{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+  .drop-zone{border:1px dashed var(--border-hi);border-radius:10px;padding:16px;cursor:pointer;transition:border-color .2s,background .2s;position:relative}
+  .drop-zone:hover,.drop-zone.drag-over{border-color:var(--accent);background:var(--accent-lo)}
+  .drop-zone.loaded{border-style:solid;border-color:var(--success);background:rgba(76,175,130,0.06)}
+  .drop-zone input[type="file"]{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+  .dz-icon{font-size:20px;margin-bottom:4px}
+  .dz-label{font-family:'Syne',sans-serif;font-size:13px;font-weight:600;margin-bottom:2px}
+  .dz-hint{font-size:11px;color:var(--muted)}
+  .dz-filename{font-size:11px;color:var(--success);margin-top:4px;word-break:break-all}
+  .char-preview{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;display:none;margin-top:10px;border:1px solid var(--border-hi)}
+  .char-preview.visible{display:block}
+  .lyrics-wrap textarea{width:100%;background:var(--surface);border:1px solid var(--border-hi);border-radius:10px;color:var(--text);font-family:'DM Mono',monospace;font-size:12px;padding:14px;resize:vertical;min-height:120px;transition:border-color .2s;line-height:1.7}
+  .lyrics-wrap textarea:focus{outline:none;border-color:var(--accent)}
+  .lyrics-wrap textarea::placeholder{color:var(--muted)}
+  .options-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .opt-group label{display:block;font-size:10px;color:var(--muted);margin-bottom:5px;text-transform:uppercase;letter-spacing:.08em}
+  .opt-group select,.opt-group input[type="text"]{width:100%;background:var(--surface);border:1px solid var(--border-hi);border-radius:6px;color:var(--text);font-family:'DM Mono',monospace;font-size:12px;padding:8px 10px}
+  .opt-group select:focus,.opt-group input:focus{outline:none;border-color:var(--accent)}
+  .opt-group select option{background:#1a1a24}
+  .btn-run{width:100%;padding:14px;background:var(--accent);border:none;border-radius:10px;color:#fff;font-family:'Syne',sans-serif;font-size:14px;font-weight:700;letter-spacing:.02em;cursor:pointer;transition:opacity .2s,transform .1s;margin-top:auto}
+  .btn-run:hover:not(:disabled){opacity:.88;transform:translateY(-1px)}
+  .btn-run:disabled{opacity:.4;cursor:not-allowed;transform:none}
+  .panel-right{display:flex;flex-direction:column;overflow:hidden}
+  .output-tabs{display:flex;border-bottom:1px solid var(--border);padding:0 24px}
+  .tab{padding:14px 18px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;transition:color .2s,border-color .2s}
+  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .tab-content{display:none;flex:1;overflow-y:auto;padding:24px}
+  .tab-content.active{display:flex;flex-direction:column;gap:16px}
+  .empty-state{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);gap:12px;text-align:center}
+  .empty-state .big-icon{font-size:48px;opacity:.3}
+  .empty-state p{font-size:13px;max-width:280px;line-height:1.7}
+  .progress-wrap{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:20px}
+  .progress-title{font-family:'Syne',sans-serif;font-size:13px;font-weight:600;margin-bottom:14px}
+  .progress-bar-bg{background:var(--border);border-radius:4px;height:4px;overflow:hidden;margin-bottom:12px}
+  .progress-bar-fill{height:100%;background:var(--accent);border-radius:4px;transition:width .4s ease;width:0%}
+  .progress-log{font-size:11px;color:var(--muted);max-height:160px;overflow-y:auto;display:flex;flex-direction:column;gap:4px}
+  .log-line{display:flex;gap:8px}
+  .log-line .ts{color:var(--accent);flex-shrink:0}
+  .log-line.ok .ts{color:var(--success)}
+  .log-line.err .ts{color:var(--error)}
+  .scenes-header{display:flex;justify-content:space-between;align-items:center}
+  .scenes-header h2{font-family:'Syne',sans-serif;font-size:15px;font-weight:700}
+  .btn-copy{background:var(--accent-lo);border:1px solid var(--accent-md);border-radius:6px;color:var(--accent);font-family:'DM Mono',monospace;font-size:11px;padding:6px 14px;cursor:pointer;transition:background .2s}
+  .btn-copy:hover{background:var(--accent-md)}
+  .scene-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;transition:border-color .2s}
+  .scene-card:hover{border-color:var(--border-hi)}
+  .scene-header{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;user-select:none}
+  .scene-num{font-family:'Syne',sans-serif;font-size:11px;font-weight:800;color:var(--accent);background:var(--accent-lo);border-radius:5px;padding:3px 8px;min-width:36px;text-align:center}
+  .scene-lyric{font-size:12px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .scene-time{font-size:11px;color:var(--muted);white-space:nowrap}
+  .scene-body{border-top:1px solid var(--border);padding:16px;display:none;flex-direction:column;gap:12px}
+  .scene-body.open{display:flex}
+  .field-group{display:flex;flex-direction:column;gap:4px}
+  .field-label{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
+  .field-value{font-size:12px;color:var(--text);line-height:1.6}
+  .field-value.prompt-text{background:rgba(124,106,255,0.07);border:1px solid var(--accent-md);border-radius:6px;padding:10px 12px;font-size:11px;line-height:1.7}
+  .tags-row{display:flex;gap:6px;flex-wrap:wrap}
+  .tag{font-size:10px;padding:3px 9px;border-radius:4px;background:var(--border);color:var(--muted)}
+  .tag.motion{background:rgba(240,192,96,0.1);color:var(--gold)}
+  .tag.transition{background:rgba(76,175,130,0.1);color:var(--success)}
+  .json-output{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:20px;font-family:'DM Mono',monospace;font-size:11px;line-height:1.8;white-space:pre-wrap;word-break:break-all;color:#a8c4e0;flex:1;overflow-y:auto}
+  ::-webkit-scrollbar{width:5px;height:5px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--border-hi);border-radius:3px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">MV</div>
+  <h1>Scene Director</h1>
+  <span>Agentic Music Video Pipeline · v1.2</span>
+</header>
+
+<main>
+  <div class="panel-left">
+
+    <div>
+      <div class="section-label">01 · Vídeo actual (.mp4)</div>
+      <div class="drop-zone" id="dz-video">
+        <input type="file" accept="video/mp4,video/*" id="input-video">
+        <div class="dz-icon">🎬</div>
+        <div class="dz-label">Arrastra el .mp4</div>
+        <div class="dz-hint">o haz click para seleccionar</div>
+        <div class="dz-filename" id="name-video"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">02 · Pista de audio</div>
+      <div class="drop-zone" id="dz-audio">
+        <input type="file" accept="audio/*" id="input-audio">
+        <div class="dz-icon">🎵</div>
+        <div class="dz-label">Arrastra el audio</div>
+        <div class="dz-hint">wav · mp3 · aac</div>
+        <div class="dz-filename" id="name-audio"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">03 · Imagen del personaje (opcional)</div>
+      <div class="drop-zone" id="dz-char">
+        <input type="file" accept="image/*" id="input-char">
+        <div class="dz-icon">🎭</div>
+        <div class="dz-label">Imagen de referencia</div>
+        <div class="dz-hint">png · jpg · webp — Claude la analizará visualmente</div>
+        <div class="dz-filename" id="name-char"></div>
+      </div>
+      <img class="char-preview" id="char-preview" alt="Personaje de referencia">
+    </div>
+
+    <div class="lyrics-wrap">
+      <div class="section-label">04 · Lyrics / Script</div>
+      <textarea id="lyrics-input" placeholder="Pega aquí los lyrics con timestamps opcionales:
+
+[0:00] Verse 1 primera línea
+[0:08] Segunda línea del verso
+[0:16] Chorus empieza aquí...
+
+O simplemente el texto plano por líneas."></textarea>
+    </div>
+
+    <div>
+      <div class="section-label">05 · Opciones de generación</div>
+      <div class="options-grid">
+        <div class="opt-group">
+          <label>Estilo visual</label>
+          <select id="opt-style">
+            <option>anime cinematic</option>
+            <option>dark fantasy illustration</option>
+            <option>lo-fi aesthetic</option>
+            <option>hyperrealistic CGI</option>
+            <option>watercolor dreamlike</option>
+            <option>pixel art</option>
+          </select>
+        </div>
+        <div class="opt-group">
+          <label>Target FPS</label>
+          <select id="opt-fps">
+            <option>24</option>
+            <option>30</option>
+            <option>12</option>
+          </select>
+        </div>
+        <div class="opt-group">
+          <label>Aspect ratio</label>
+          <select id="opt-ratio">
+            <option>16:9</option>
+            <option>9:16 (vertical)</option>
+            <option>1:1</option>
+            <option>4:3</option>
+          </select>
+        </div>
+        <div class="opt-group">
+          <label>Descripción personaje</label>
+          <input type="text" id="opt-char" placeholder="joven, pelo negro...">
+        </div>
+      </div>
+    </div>
+
+    <button class="btn-run" id="btn-run" disabled>
+      ▶ Analizar y generar escenas
+    </button>
+
+  </div>
+
+  <div class="panel-right">
+    <div class="output-tabs">
+      <div class="tab active" data-tab="scenes">Escenas</div>
+      <div class="tab" data-tab="json">JSON · ComfyUI</div>
+    </div>
+    <div class="tab-content active" id="tab-scenes">
+      <div class="empty-state">
+        <div class="big-icon">🎞️</div>
+        <p>Sube el vídeo, el audio y los lyrics, luego pulsa <strong>Analizar</strong> para que el agente genere las escenas.</p>
+      </div>
+    </div>
+    <div class="tab-content" id="tab-json">
+      <div class="empty-state">
+        <div class="big-icon">{ }</div>
+        <p>El JSON para ComfyUI aparecerá aquí, listo para copiar.</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+// ── STATE ──────────────────────────────────────────────
+let videoFile = null, audioFile = null, charImageB64 = null, charImageType = null;
+
+// ── DROP ZONES ─────────────────────────────────────────
+function setupDropZone(dzId, inputId, nameId, onFile) {
+  const dz = document.getElementById(dzId);
+  const input = document.getElementById(inputId);
+  const nameEl = document.getElementById(nameId);
+  input.addEventListener('change', () => { if (input.files[0]) handleFile(input.files[0]); });
+  dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+  dz.addEventListener('drop', e => {
+    e.preventDefault(); dz.classList.remove('drag-over');
+    if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+  });
+  function handleFile(f) {
+    onFile(f);
+    dz.classList.add('loaded');
+    nameEl.textContent = '✓ ' + f.name;
+    checkReady();
+  }
+}
+
+setupDropZone('dz-video', 'input-video', 'name-video', f => { videoFile = f; });
+setupDropZone('dz-audio', 'input-audio', 'name-audio', f => { audioFile = f; });
+
+// Character image: resize via Canvas before encoding to stay under 10MB API limit
+setupDropZone('dz-char', 'input-char', 'name-char', f => {
+  charImageType = 'image/jpeg';
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      const MAX = 1536;
+      let w = img.width, h = img.height;
+      if (w > MAX || h > MAX) {
+        const scale = Math.min(MAX / w, MAX / h);
+        w = Math.round(w * scale);
+        h = Math.round(h * scale);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+      // Try 0.85 quality; drop to 0.65 if still too large
+      let dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      if (dataUrl.length * 0.75 > 5 * 1024 * 1024) {
+        dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+      }
+      charImageB64 = dataUrl.split(',')[1];
+      const preview = document.getElementById('char-preview');
+      preview.src = dataUrl;
+      preview.classList.add('visible');
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(f);
+});
+
+document.getElementById('lyrics-input').addEventListener('input', checkReady);
+
+function checkReady() {
+  const lyrics = document.getElementById('lyrics-input').value.trim();
+  document.getElementById('btn-run').disabled = !(videoFile && audioFile && lyrics.length > 10);
+}
+
+// ── TABS ───────────────────────────────────────────────
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+  });
+});
+
+// ── LOGGING ────────────────────────────────────────────
+function createProgressBlock() {
+  const wrap = document.createElement('div');
+  wrap.className = 'progress-wrap';
+  wrap.innerHTML = `
+    <div class="progress-title">Analizando con Claude…</div>
+    <div class="progress-bar-bg"><div class="progress-bar-fill" id="prog-fill"></div></div>
+    <div class="progress-log" id="prog-log"></div>
+  `;
+  return wrap;
+}
+
+function log(msg, type) {
+  const logEl = document.getElementById('prog-log');
+  if (!logEl) return;
+  const ts = new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const line = document.createElement('div');
+  line.className = 'log-line' + (type ? ' ' + type : '');
+  line.innerHTML = '<span class="ts">[' + ts + ']</span><span>' + msg + '</span>';
+  logEl.appendChild(line);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function setProgress(pct) {
+  const fill = document.getElementById('prog-fill');
+  if (fill) fill.style.width = pct + '%';
+}
+
+function getVideoDuration(file) {
+  return new Promise(resolve => {
+    const video = document.createElement('video');
+    video.src = URL.createObjectURL(file);
+    video.onloadedmetadata = () => resolve(video.duration);
+    video.onerror = () => resolve(null);
+  });
+}
+
+function parseLyrics(text) {
+  const tsRegex = /^\[(\d+):(\d+)\]\s*/;
+  return text.split('\n').map(l => l.trim()).filter(Boolean).map(line => {
+    const m = line.match(tsRegex);
+    return m
+      ? { text: line.replace(tsRegex, ''), timestamp: parseInt(m[1]) * 60 + parseInt(m[2]) }
+      : { text: line, timestamp: null };
+  });
+}
+
+// ── MAIN RUN ───────────────────────────────────────────
+document.getElementById('btn-run').addEventListener('click', async () => {
+  const btn = document.getElementById('btn-run');
+  btn.disabled = true;
+  btn.textContent = '⏳ Procesando…';
+
+  const tabScenes = document.getElementById('tab-scenes');
+  const tabJson   = document.getElementById('tab-json');
+  tabScenes.innerHTML = '';
+  tabJson.innerHTML = '';
+
+  tabScenes.appendChild(createProgressBlock());
+
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+  document.querySelector('[data-tab="scenes"]').classList.add('active');
+  tabScenes.classList.add('active');
+
+  try {
+    log('Leyendo metadatos del vídeo…');
+    setProgress(10);
+    const duration = await getVideoDuration(videoFile);
+    const mm = Math.floor((duration || 0) / 60);
+    const ss = String(Math.floor((duration || 0) % 60)).padStart(2, '0');
+    const durationStr = duration ? mm + ':' + ss : 'desconocida';
+    log('Duración detectada: ' + durationStr, 'ok');
+
+    log('Procesando lyrics y timestamps…');
+    setProgress(20);
+    const lyrics = parseLyrics(document.getElementById('lyrics-input').value);
+    log(lyrics.length + ' líneas detectadas', 'ok');
+
+    const style   = document.getElementById('opt-style').value;
+    const fps     = document.getElementById('opt-fps').value;
+    const ratio   = document.getElementById('opt-ratio').value;
+    const charRef = document.getElementById('opt-char').value.trim();
+    const hasImage = !!charImageB64;
+
+    if (hasImage) log('Imagen de personaje lista (' + Math.round(charImageB64.length * 0.75 / 1024) + ' KB) — se enviará a Vision…');
+    log('Enviando al agente director (Claude)…');
+    setProgress(35);
+
+    const systemPrompt = `Eres un director de vídeos musicales experto en IA generativa y pipelines de animación con ComfyUI, AnimateDiff e IP-Adapter.
+
+Tu trabajo es analizar el script/lyrics de un vídeo musical y generar un JSON estructurado de escenas. Si recibes una imagen de referencia del personaje principal, analízala visualmente y extrae una descripción detallada y consistente para usar en todos los prompts (rasgos faciales, color de pelo, ropa característica, estilo).
+
+Responde ÚNICAMENTE con JSON válido, sin texto adicional, sin markdown, sin explicaciones. Formato exacto:
+
+{
+  "metadata": {
+    "total_scenes": <número>,
+    "style": "<estilo visual>",
+    "fps": <fps>,
+    "aspect_ratio": "<ratio>",
+    "character_reference": "<descripción detallada del personaje>"
+  },
+  "scenes": [
+    {
+      "scene_id": 1,
+      "timestamp_start": "<MM:SS>",
+      "timestamp_end": "<MM:SS>",
+      "duration_seconds": <número>,
+      "lyric_line": "<texto del lyric>",
+      "emotion": "<emoción dominante>",
+      "setting": "<descripción del entorno>",
+      "prompt": "<prompt completo para AnimateDiff: personaje, entorno, iluminación, cámara, estilo>",
+      "negative_prompt": "<negative prompt específico>",
+      "motion_preset": "<slow_zoom_in|slow_pan_right|slow_pan_left|static|push_in|pull_out|orbit>",
+      "camera_angle": "<wide_shot|medium_shot|close_up|extreme_close_up|low_angle|high_angle|bird_eye>",
+      "transition_in": "<fade|cut|dissolve|wipe>",
+      "transition_out": "<fade|cut|dissolve>",
+      "color_grade": "<descripción del color>",
+      "lighting": "<descripción de iluminación>",
+      "animatediff_settings": {
+        "steps": 25,
+        "cfg_scale": 7.5,
+        "motion_module": "mm_sd_v15_v2",
+        "frames": <fps * duration_seconds máximo 32>,
+        "seed": <número aleatorio>
+      }
+    }
+  ]
+}
+
+Reglas:
+- Escenas de 3–8 segundos para AnimateDiff
+- Personaje CONSISTENTE en todos los prompts usando descripción de la imagen si se proporciona
+- Estilo visual: ${style}
+- Timestamps MM:SS cubriendo toda la duración ${durationStr}
+- frames = fps × duration_seconds, nunca superar 32
+- SOLO JSON sin markdown`;
+
+    const lyricsText = lyrics.map(l => {
+      if (l.timestamp !== null) {
+        const lm = Math.floor(l.timestamp / 60);
+        const ls = String(l.timestamp % 60).padStart(2, '0');
+        return '[' + lm + ':' + ls + '] ' + l.text;
+      }
+      return l.text;
+    }).join('\n');
+
+    const textBlock = {
+      type: 'text',
+      text: 'Vídeo musical:\n- Duración total: ' + durationStr + '\n- Estilo visual: ' + style +
+            '\n- FPS objetivo: ' + fps + '\n- Aspect ratio: ' + ratio +
+            '\n- Descripción adicional del personaje: ' + (charRef || 'ninguna') +
+            (hasImage ? '\n- Se adjunta imagen de referencia del personaje. Analízala y extrae descripción detallada.' : '') +
+            '\n\nLYRICS / SCRIPT:\n' + lyricsText +
+            '\n\nGenera las escenas para el vídeo completo.'
+    };
+
+    const userContent = hasImage
+      ? [{ type: 'image', source: { type: 'base64', media_type: charImageType, data: charImageB64 } }, textBlock]
+      : [textBlock];
+
+    async function callClaude(msgContent, maxTok) {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'claude-sonnet-4-6',
+          max_tokens: maxTok,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: msgContent }]
+        })
+      });
+      if (!r.ok) { const t = await r.text(); throw new Error('API ' + r.status + ': ' + t); }
+      return r.json();
+    }
+
+    // First attempt at 16k tokens
+    let data = await callClaude(userContent, 16000);
+    setProgress(75);
+    log('Respuesta recibida, procesando escenas…');
+
+    // If truncated, retry asking for more compact scenes
+    if (data.stop_reason === 'max_tokens') {
+      log('Respuesta truncada — reintentando con escenas más compactas…', 'err');
+      const compactText = {
+        type: 'text',
+        text: textBlock.text + '\n\nIMPORTANTE: Agrupa líneas de lyrics de 2 en 2 para reducir el número total de escenas a la mitad. Prompts máximo 50 palabras.'
+      };
+      const retryContent = hasImage
+        ? [{ type: 'image', source: { type: 'base64', media_type: charImageType, data: charImageB64 } }, compactText]
+        : [compactText];
+      data = await callClaude(retryContent, 16000);
+    }
+
+    const rawText = data.content.map(b => b.text || '').join('');
+    let clean = rawText.replace(/```json|```/g, '').trim();
+    const s = clean.indexOf('{');
+    let e2 = clean.lastIndexOf('}');
+
+    if (data.stop_reason === 'max_tokens' && e2 === -1) {
+      log('JSON incompleto — recuperando escenas parciales…', 'err');
+      // Close open structures
+      const lastGood = clean.lastIndexOf('},\n    {');
+      if (lastGood !== -1) clean = clean.slice(s, lastGood + 1);
+      const opens = (clean.match(/\[/g)||[]).length - (clean.match(/\]/g)||[]).length;
+      const objs  = (clean.match(/\{/g)||[]).length - (clean.match(/\}/g)||[]).length;
+      for (let i=0;i<opens;i++) clean+=']';
+      for (let i=0;i<objs;i++)  clean+='}';
+    } else if (s !== -1 && e2 !== -1) {
+      clean = clean.slice(s, e2 + 1);
+    }
+
+    const result = JSON.parse(clean);
+    setProgress(90);
+    log(result.scenes.length + ' escenas generadas', 'ok');
+    if (hasImage) log('Personaje analizado visualmente e integrado en prompts', 'ok');
+
+    log('Renderizando panel de escenas…');
+    renderScenes(result, tabScenes, tabJson);
+    setProgress(100);
+    log('✓ Pipeline completado', 'ok');
+
+  } catch (err) {
+    log('Error: ' + err.message, 'err');
+    console.error(err);
+  }
+
+  btn.disabled = false;
+  btn.textContent = '▶ Analizar y generar escenas';
+});
+
+// ── RENDER ─────────────────────────────────────────────
+function renderScenes(result, tabScenes, tabJson) {
+  const header = document.createElement('div');
+  header.className = 'scenes-header';
+  header.innerHTML = '<h2>' + result.scenes.length + ' escenas · ' + result.metadata.style + '</h2>' +
+    '<button class="btn-copy" id="btn-copy-json">Copiar JSON</button>';
+  tabScenes.appendChild(header);
+
+  if (result.metadata.character_reference) {
+    const charNote = document.createElement('div');
+    charNote.style.cssText = 'background:var(--accent-lo);border:1px solid var(--accent-md);border-radius:8px;padding:12px 14px;font-size:11px;line-height:1.7;color:var(--text)';
+    charNote.innerHTML = '<span style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.1em;display:block;margin-bottom:4px">Personaje analizado</span>' + result.metadata.character_reference;
+    tabScenes.appendChild(charNote);
+  }
+
+  result.scenes.forEach((scene, idx) => {
+    const card = document.createElement('div');
+    card.className = 'scene-card';
+    card.innerHTML =
+      '<div class="scene-header" onclick="toggleScene(' + idx + ')">' +
+        '<span class="scene-num">#' + String(scene.scene_id).padStart(2,'0') + '</span>' +
+        '<span class="scene-lyric">' + (scene.lyric_line || '—') + '</span>' +
+        '<span class="scene-time">' + scene.timestamp_start + ' → ' + scene.timestamp_end + '</span>' +
+      '</div>' +
+      '<div class="scene-body" id="scene-body-' + idx + '">' +
+        '<div class="field-group"><span class="field-label">Escenario</span><span class="field-value">' + scene.setting + '</span></div>' +
+        '<div class="field-group"><span class="field-label">Prompt AnimateDiff</span><span class="field-value prompt-text">' + scene.prompt + '</span></div>' +
+        '<div class="field-group"><span class="field-label">Negative prompt</span><span class="field-value" style="color:var(--muted);font-size:11px">' + scene.negative_prompt + '</span></div>' +
+        '<div class="field-group"><span class="field-label">Parámetros</span><div class="tags-row">' +
+          '<span class="tag motion">⟳ ' + scene.motion_preset + '</span>' +
+          '<span class="tag">' + scene.camera_angle + '</span>' +
+          '<span class="tag transition">↔ ' + scene.transition_in + ' / ' + scene.transition_out + '</span>' +
+          '<span class="tag">' + scene.duration_seconds + 's · ' + scene.animatediff_settings.frames + ' frames</span>' +
+          '<span class="tag">' + scene.lighting + '</span>' +
+        '</div></div>' +
+        '<div class="field-group"><span class="field-label">AnimateDiff settings</span><div class="tags-row">' +
+          '<span class="tag">steps: ' + scene.animatediff_settings.steps + '</span>' +
+          '<span class="tag">cfg: ' + scene.animatediff_settings.cfg_scale + '</span>' +
+          '<span class="tag">seed: ' + scene.animatediff_settings.seed + '</span>' +
+          '<span class="tag">' + scene.animatediff_settings.motion_module + '</span>' +
+        '</div></div>' +
+      '</div>';
+    tabScenes.appendChild(card);
+  });
+
+  // JSON tab
+  const jsonStr = JSON.stringify(result, null, 2);
+  const jsonHeader = document.createElement('div');
+  jsonHeader.className = 'scenes-header';
+  jsonHeader.innerHTML = '<h2>scenes.json · ComfyUI ready</h2><button class="btn-copy" id="btn-copy-json2">Copiar</button>';
+  tabJson.appendChild(jsonHeader);
+  const jsonEl = document.createElement('div');
+  jsonEl.className = 'json-output';
+  jsonEl.textContent = jsonStr;
+  tabJson.appendChild(jsonEl);
+
+  function copyJson() {
+    function markCopied() {
+      ['btn-copy-json','btn-copy-json2'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.textContent = '✓ Copiado'; setTimeout(() => el.textContent = id === 'btn-copy-json' ? 'Copiar JSON' : 'Copiar', 2000); }
+      });
+    }
+    // Try modern clipboard API first, fall back to execCommand
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(jsonStr).then(markCopied).catch(() => fallbackCopy());
+    } else {
+      fallbackCopy();
+    }
+    function fallbackCopy() {
+      const ta = document.createElement('textarea');
+      ta.value = jsonStr;
+      ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try { document.execCommand('copy'); markCopied(); } catch(e) { console.error('Copy failed', e); }
+      document.body.removeChild(ta);
+    }
+  }
+  setTimeout(() => {
+    ['btn-copy-json','btn-copy-json2'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('click', copyJson);
+    });
+  }, 100);
+}
+
+window.toggleScene = function(idx) {
+  const body = document.getElementById('scene-body-' + idx);
+  if (body) body.classList.toggle('open');
+};
+</script>
+</body>
+</html>
